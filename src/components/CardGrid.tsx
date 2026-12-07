@@ -129,17 +129,18 @@ export default function CardGrid() {
                       <BookMarked className="w-3 h-3" />
                     </div>
                   )}
-
-                  <div className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-white/95 text-[10px] text-parchment-muted font-medium border border-parchment-border/60 shadow-xs">
-                    {card.suit === 'Trump' ? 'Major' : card.suit}
-                  </div>
                 </div>
 
                 {/* Card Title & Keywords */}
                 <div className="p-3 flex flex-col flex-1 justify-between bg-white border-t border-parchment-border/40">
-                  <h4 className="font-serif font-medium text-xs sm:text-sm text-parchment-text group-hover:text-parchment-brass transition-colors truncate">
-                    {card.name}
-                  </h4>
+                  <div>
+                    <span className="inline-block mb-1 px-1.5 py-0.5 rounded bg-parchment-bg text-[10px] text-parchment-muted font-medium border border-parchment-border/60">
+                      {card.suit === 'Trump' ? 'Major' : card.suit}
+                    </span>
+                    <h4 className="font-serif font-medium text-xs sm:text-sm text-parchment-text group-hover:text-parchment-brass transition-colors truncate">
+                      {card.name}
+                    </h4>
+                  </div>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {card.keywords?.slice(0, 2).map((kw, i) => (
                       <span key={i} className="text-[10px] text-parchment-muted bg-parchment-elevated px-1.5 py-0.5 rounded border border-parchment-border/50">

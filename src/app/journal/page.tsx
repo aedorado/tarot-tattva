@@ -4,7 +4,25 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import ReactMarkdown from 'react-markdown';
-import { BookmarkCheck, Trash2, Calendar, Download, Sparkles, BookOpen, Layers, GraduationCap } from 'lucide-react';
+import remarkGfm from 'remark-gfm';
+import {
+  BookmarkCheck,
+  Trash2,
+  Calendar,
+  Download,
+  Sparkles,
+  BookOpen,
+  Layers,
+  GraduationCap,
+  Info,
+  AlertTriangle,
+  AlertCircle,
+  HelpCircle,
+  Lightbulb,
+  FileText,
+  ListChecks,
+  CheckSquare,
+} from 'lucide-react';
 import { SavedReading, UserNote, TarotCard } from '@/types/tarot';
 import { getSavedReadings, deleteReading, getCardNotes } from '@/lib/storage';
 import { getCardByName } from '@/lib/cards';
@@ -14,6 +32,152 @@ interface LectureItem {
   id: string;
   title: string;
   content: string;
+}
+
+type CalloutConfig = {
+  label: string;
+  containerClass: string;
+  headerClass: string;
+  icon: React.ComponentType<{ className?: string }>;
+};
+
+const CALLOUT_STYLES: Record<string, CalloutConfig> = {
+  INFO: {
+    label: 'Info',
+    containerClass: 'border-l-4 border-l-element-water border border-element-water/20 bg-element-waterBg/60',
+    headerClass: 'text-element-water',
+    icon: Info,
+  },
+  NOTE: {
+    label: 'Note',
+    containerClass: 'border-l-4 border-l-parchment-brass border border-parchment-border bg-parchment-bg',
+    headerClass: 'text-parchment-brass',
+    icon: FileText,
+  },
+  SUMMARY: {
+    label: 'Summary',
+    containerClass: 'border-l-4 border-l-parchment-brass border border-parchment-brass/25 bg-parchment-brassTint',
+    headerClass: 'text-parchment-brass',
+    icon: ListChecks,
+  },
+  IMPORTANT: {
+    label: 'Important',
+    containerClass: 'border-l-4 border-l-parchment-brass border border-parchment-brass/30 bg-parchment-brassTint',
+    headerClass: 'text-parchment-brassHover',
+    icon: AlertCircle,
+  },
+  TIP: {
+    label: 'Tip',
+    containerClass: 'border-l-4 border-l-element-air border border-element-air/20 bg-element-airBg/70',
+    headerClass: 'text-element-air',
+    icon: Sparkles,
+  },
+  EXAMPLE: {
+    label: 'Example',
+    containerClass: 'border-l-4 border-l-element-air border border-element-air/20 bg-element-airBg/60',
+    headerClass: 'text-element-air',
+    icon: Lightbulb,
+  },
+  FAQ: {
+    label: 'FAQ',
+    containerClass: 'border-l-4 border-l-element-water border border-element-water/20 bg-element-waterBg/50',
+    headerClass: 'text-element-water',
+    icon: HelpCircle,
+  },
+  TODO: {
+    label: 'To Do',
+    containerClass: 'border-l-4 border-l-element-earth border border-element-earth/25 bg-element-earthBg/80',
+    headerClass: 'text-element-earth',
+    icon: CheckSquare,
+  },
+  WARNING: {
+    label: 'Warning',
+    containerClass: 'border-l-4 border-l-element-fire border border-element-fire/25 bg-element-fireBg/70',
+    headerClass: 'text-element-fire',
+    icon: AlertTriangle,
+  },
+  CAUTION: {
+    label: 'Caution',
+    containerClass: 'border-l-4 border-l-element-fire border border-element-fire/25 bg-element-fireBg/70',
+    headerClass: 'text-element-fire',
+    icon: AlertTriangle,
+  },
+};
+
+function preprocessLectureMarkdown(content: string): string {
+  const lines = content.split('\n');
+  const out: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Separate consecutive Q/A lines inside blockquotes into distinct paragraphs
+    if (
+      i > 0 &&
+      /^>\s*\*\*[QA]\b/.test(line) &&
+      /^>\s*\S/.test(lines[i - 1]) &&
+      !/^>\s*\[![A-Za-z]+\]/.test(lines[i - 1])
+    ) {
+      out.push('>');
+    }
+
+    out.push(line);
+
+    // Ensure a blank blockquote line separates `> [!TYPE] Title` from the body
+    if (/^>\s*\[![A-Za-z]+\]/.test(line)) {
+      const next = lines[i + 1];
+      if (next !== undefined && /^>\s*\S/.test(next)) {
+        out.push('>');
+      }
+    }
+  }
+
+  return out.join('\n');
+}
+
+function parseCallout(children: React.ReactNode): {
+  type: string;
+  title: React.ReactNode;
+  body: React.ReactNode[];
+} | null {
+  const childArray = React.Children.toArray(children);
+  const nonEmpty = childArray.filter(
+    (c) => !(typeof c === 'string' && c.trim() === '')
+  );
+  if (nonEmpty.length === 0) return null;
+
+  const first = nonEmpty[0];
+  if (!React.isValidElement<{ children?: React.ReactNode }>(first)) return null;
+
+  const firstChildren = React.Children.toArray(first.props.children);
+  if (firstChildren.length === 0) return null;
+
+  const head = firstChildren[0];
+  if (typeof head !== 'string') return null;
+
+  const match = head.match(/^\[!([A-Za-z]+)\](?:[ \t]+(.*))?$/s);
+  if (!match) return null;
+
+  const type = match[1].toUpperCase();
+  const titleHead = match[2] ?? '';
+  const remainingInline = firstChildren.slice(1);
+  const hasTitle = titleHead.trim().length > 0 || remainingInline.length > 0;
+  const fallbackLabel = CALLOUT_STYLES[type]?.label ?? type;
+
+  const title: React.ReactNode = hasTitle ? (
+    <>
+      {titleHead}
+      {remainingInline}
+    </>
+  ) : (
+    fallbackLabel
+  );
+
+  return {
+    type,
+    title,
+    body: nonEmpty.slice(1),
+  };
 }
 
 export default function JournalPage() {
@@ -151,30 +315,52 @@ export default function JournalPage() {
             <div className="p-6 sm:p-8 rounded-xl bg-white border border-parchment-border shadow-card text-parchment-text">
               <article className="prose max-w-none text-xs sm:text-sm leading-relaxed space-y-3.5">
                 <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
                   components={{
                     h1: ({ children }) => <h1 className="font-serif text-xl sm:text-2xl font-normal text-parchment-brass border-b border-parchment-border pb-3 mb-4">{children}</h1>,
                     h2: ({ children }) => <h2 className="font-serif text-base sm:text-lg font-medium text-parchment-text border-b border-parchment-border pb-1.5 mt-5 mb-2.5">{children}</h2>,
                     h3: ({ children }) => <h3 className="font-serif text-sm font-medium text-parchment-brass mt-3.5 mb-1.5">{children}</h3>,
                     p: ({ children }) => <p className="text-parchment-muted leading-relaxed my-2">{children}</p>,
                     ul: ({ children }) => <ul className="list-disc list-inside space-y-1 text-parchment-muted my-2">{children}</ul>,
+                    ol: ({ children }) => <ol className="list-decimal list-inside space-y-1 text-parchment-muted my-2">{children}</ol>,
                     li: ({ children }) => <li className="text-parchment-muted">{children}</li>,
                     strong: ({ children }) => <strong className="font-semibold text-parchment-text">{children}</strong>,
-                    blockquote: ({ children }) => (
-                      <blockquote className="border-l-2 border-parchment-brass bg-parchment-brassTint p-3 rounded-r-lg my-2.5 text-parchment-muted italic">
-                        {children}
-                      </blockquote>
-                    ),
+                    blockquote: ({ children }) => {
+                      const callout = parseCallout(children);
+                      if (callout) {
+                        const style = CALLOUT_STYLES[callout.type] ?? CALLOUT_STYLES.NOTE;
+                        const Icon = style.icon;
+                        return (
+                          <div className={`${style.containerClass} rounded-r-lg p-3.5 my-3 not-italic`}>
+                            <div className={`flex items-center gap-2 font-semibold text-xs sm:text-sm ${style.headerClass}`}>
+                              <Icon className="w-4 h-4 shrink-0" />
+                              <span>{callout.title}</span>
+                            </div>
+                            {callout.body.length > 0 && (
+                              <div className="mt-1.5 text-parchment-muted [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                                {callout.body}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      return (
+                        <blockquote className="border-l-2 border-parchment-brass bg-parchment-brassTint p-3 rounded-r-lg my-2.5 text-parchment-muted italic">
+                          {children}
+                        </blockquote>
+                      );
+                    },
                     table: ({ children }) => (
                       <div className="overflow-x-auto my-3">
                         <table className="w-full text-xs text-left border border-parchment-border">{children}</table>
                       </div>
                     ),
                     th: ({ children }) => <th className="p-2 bg-parchment-elevated border-b border-parchment-border font-medium text-parchment-brass">{children}</th>,
-                    td: ({ children }) => <td className="p-2 border-b border-parchment-border/60 text-parchment-muted">{children}</td>,
+                    td: ({ children }) => <td className="p-2 border-b border-parchment-border/60 text-parchment-muted align-top">{children}</td>,
                     hr: () => <hr className="border-parchment-border my-5" />
                   }}
                 >
-                  {activeLecture.content}
+                  {preprocessLectureMarkdown(activeLecture.content)}
                 </ReactMarkdown>
               </article>
             </div>
