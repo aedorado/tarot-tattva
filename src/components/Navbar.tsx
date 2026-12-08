@@ -1,12 +1,45 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BookOpen, Sparkles, Layers, BookmarkCheck } from 'lucide-react';
 
 export default function Navbar() {
   const pathname = usePathname();
+  const [scrollProgress, setScrollProgress] = useState(0);
+
+  useEffect(() => {
+    let rafId = 0;
+
+    const updateProgress = () => {
+      rafId = 0;
+      const scrollTop = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const next = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+      setScrollProgress(next);
+    };
+
+    const onScrollOrResize = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateProgress);
+      }
+    };
+
+    updateProgress();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+    const resizeObserver = new ResizeObserver(onScrollOrResize);
+    resizeObserver.observe(document.body);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      resizeObserver.disconnect();
+    };
+  }, [pathname]);
 
   const navLinks = [
     { href: '/', label: 'Tarotpedia', icon: BookOpen },
@@ -52,6 +85,21 @@ export default function Navbar() {
             );
           })}
         </nav>
+      </div>
+
+      {/* Global Page Scroll Progress Indicator */}
+      <div
+        className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-transparent pointer-events-none overflow-hidden"
+        role="progressbar"
+        aria-label="Page reading progress"
+        aria-valuenow={Math.round(scrollProgress)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className="h-full bg-parchment-brass transition-[width] duration-75 ease-out"
+          style={{ width: `${scrollProgress}%` }}
+        />
       </div>
     </header>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import ReactMarkdown from 'react-markdown';
@@ -22,6 +22,9 @@ import {
   FileText,
   ListChecks,
   CheckSquare,
+  ChevronDown,
+  ArrowUp,
+  List,
 } from 'lucide-react';
 import { SavedReading, UserNote, TarotCard } from '@/types/tarot';
 import { getSavedReadings, deleteReading, getCardNotes } from '@/lib/storage';
@@ -32,6 +35,12 @@ interface LectureItem {
   id: string;
   title: string;
   content: string;
+}
+
+interface LectureHeading {
+  id: string;
+  text: string;
+  level: number;
 }
 
 type CalloutConfig = {
@@ -187,6 +196,12 @@ export default function JournalPage() {
   const [lectures, setLectures] = useState<LectureItem[]>([]);
   const [selectedLectureId, setSelectedLectureId] = useState<string>('');
   const [selectedCardForModal, setSelectedCardForModal] = useState<TarotCard | null>(null);
+  const [headings, setHeadings] = useState<LectureHeading[]>([]);
+  const [activeHeadingId, setActiveHeadingId] = useState<string>('');
+  const [lectureProgress, setLectureProgress] = useState<number>(0);
+  const [tocOpen, setTocOpen] = useState<boolean>(false);
+  const articleRef = useRef<HTMLElement | null>(null);
+  const tocRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setReadings(getSavedReadings());
@@ -227,6 +242,105 @@ export default function JournalPage() {
 
   const cardsWithNotes = Object.values(notes).filter(n => n.notes?.trim().length > 0);
   const activeLecture = lectures.find((l) => l.id === selectedLectureId) || lectures[0];
+  const activeHeading = headings.find((h) => h.id === activeHeadingId);
+
+  useEffect(() => {
+    if (activeTab !== 'lectures' || !activeLecture) {
+      setHeadings([]);
+      setActiveHeadingId('');
+      setLectureProgress(0);
+      setTocOpen(false);
+      return;
+    }
+
+    const articleEl = articleRef.current;
+    if (!articleEl) return;
+
+    const headingNodes = Array.from(articleEl.querySelectorAll('h2, h3')) as HTMLElement[];
+    const extracted: LectureHeading[] = headingNodes.map((el, idx) => {
+      const text = (el.textContent || '').trim();
+      const slug = text
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const id = `lec-sec-${idx}-${slug || 'section'}`;
+      el.id = id;
+      el.style.scrollMarginTop = '136px';
+      return {
+        id,
+        text,
+        level: el.tagName === 'H2' ? 2 : 3,
+      };
+    });
+
+    setHeadings(extracted);
+    setActiveHeadingId(extracted[0]?.id || '');
+    setTocOpen(false);
+
+    let rafId = 0;
+    const updateScrollState = () => {
+      rafId = 0;
+      const rect = articleEl.getBoundingClientRect();
+      const articleTop = window.scrollY + rect.top;
+      const start = Math.max(0, articleTop - 136);
+      const end = Math.max(start + 1, articleTop + articleEl.offsetHeight - window.innerHeight + 32);
+      const pct = Math.min(100, Math.max(0, ((window.scrollY - start) / (end - start)) * 100));
+      setLectureProgress(pct);
+
+      let currentId = extracted[0]?.id || '';
+      for (let i = 0; i < headingNodes.length; i++) {
+        if (headingNodes[i].getBoundingClientRect().top <= 156) {
+          currentId = extracted[i].id;
+        } else {
+          break;
+        }
+      }
+      setActiveHeadingId(currentId);
+    };
+
+    const onScrollOrResize = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateScrollState);
+      }
+    };
+
+    updateScrollState();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [activeTab, activeLecture]);
+
+  useEffect(() => {
+    if (!tocOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (tocRef.current && !tocRef.current.contains(e.target as Node)) {
+        setTocOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTocOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [tocOpen]);
+
+  const scrollToHeading = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setActiveHeadingId(id);
+    }
+    setTocOpen(false);
+  };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -312,8 +426,73 @@ export default function JournalPage() {
           )}
 
           {activeLecture ? (
-            <div className="p-6 sm:p-8 rounded-xl bg-white border border-parchment-border shadow-card text-parchment-text">
-              <article className="prose max-w-none text-xs sm:text-sm leading-relaxed space-y-3.5">
+            <>
+              {headings.length > 0 && (
+                <div className="sticky top-[68px] z-30 flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl bg-white/95 backdrop-blur-md border border-parchment-border shadow-soft">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="shrink-0 text-[11px] font-semibold tabular-nums px-2 py-0.5 rounded-md bg-parchment-brassTint text-parchment-brass border border-parchment-brass/25">
+                      {Math.round(lectureProgress)}%
+                    </span>
+                    <span className="text-xs text-parchment-dim hidden sm:inline shrink-0">Reading:</span>
+                    <span className="text-xs sm:text-sm font-medium text-parchment-text truncate">
+                      {activeHeading ? activeHeading.text : activeLecture.title}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0" ref={tocRef}>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setTocOpen((o) => !o)}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-parchment-bg hover:bg-parchment-elevated text-parchment-muted hover:text-parchment-text border border-parchment-border transition-colors"
+                        aria-expanded={tocOpen}
+                      >
+                        <List className="w-3.5 h-3.5 text-parchment-brass" />
+                        <span>Sections</span>
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${tocOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {tocOpen && (
+                        <div className="absolute right-0 mt-1.5 w-72 sm:w-80 max-h-80 overflow-y-auto rounded-xl bg-white border border-parchment-border shadow-modal p-1.5 z-40">
+                          {headings.map((h) => {
+                            const isCurrent = h.id === activeHeadingId;
+                            return (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => scrollToHeading(h.id)}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex items-center gap-2 ${
+                                  h.level === 3 ? 'pl-5' : 'font-medium'
+                                } ${
+                                  isCurrent
+                                    ? 'bg-parchment-brassTint text-parchment-brass font-semibold'
+                                    : 'text-parchment-muted hover:bg-parchment-elevated hover:text-parchment-text'
+                                }`}
+                              >
+                                <span className="truncate">{h.text}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {lectureProgress > 5 && (
+                      <button
+                        type="button"
+                        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                        title="Back to top"
+                        className="p-1.5 rounded-lg bg-parchment-bg hover:bg-parchment-elevated text-parchment-muted hover:text-parchment-text border border-parchment-border transition-colors"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="p-6 sm:p-8 rounded-xl bg-white border border-parchment-border shadow-card text-parchment-text">
+                <article ref={articleRef} className="prose max-w-none text-xs sm:text-sm leading-relaxed space-y-3.5">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   components={{
@@ -363,7 +542,8 @@ export default function JournalPage() {
                   {preprocessLectureMarkdown(activeLecture.content)}
                 </ReactMarkdown>
               </article>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="text-center py-12 text-parchment-dim text-xs">
               Loading course lectures...
