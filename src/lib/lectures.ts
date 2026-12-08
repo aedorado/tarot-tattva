@@ -18,11 +18,12 @@ export function getAllLectures(): Lecture[] {
 
     for (const file of files) {
       const filePath = path.join(notesDir, file);
-      const content = fs.readFileSync(filePath, 'utf-8');
-      
-      // Extract title from first line (# Title)
-      const firstLine = content.split('\n')[0] || '';
-      const title = firstLine.replace(/^#\s*/, '').trim() || file.replace(/\.md$/, '');
+      const rawContent = fs.readFileSync(filePath, 'utf-8');
+      const content = rawContent.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, '');
+
+      // Extract title from first Markdown heading (# Title)
+      const headingMatch = content.match(/^#\s+(.+)$/m);
+      const title = headingMatch?.[1]?.trim() || file.replace(/\.md$/, '');
 
       lectures.push({
         id: file.replace(/\.md$/, ''),
